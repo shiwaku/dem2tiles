@@ -92,6 +92,7 @@ RGB 系と gsidem で最大ズームが 1 段ちがうのは正しい挙動（�
 | `RGBIFY_INTERVAL` | `0.1` | Terrain-RGB の刻み |
 | `TILE_FORMAT` | `webp` | Terrain-RGB / Terrarium の画像形式（`png` / `webp`）。gsidem は常に PNG |
 | `GSIDEM_RESOLUTION` | `0.01` | 数値PNGタイルの分解能 [m]。地理院仕様は 0.01 |
+| `GSIDEM_NODATA` | `gsi` | 地理院標高タイルの NoData の表し方。`gsi` は地理院仕様の RGB(128, 0, 0)、`transparent` は完全透過 (0, 0, 0, 0)（後述） |
 | `JOBS` | `nproc` の半分 | 並列数。全 CPU を使うと Docker を動かしている PC が重くなるため半分にしてある |
 | `BLOCKSIZE` | `512` | マージ後 GeoTIFF の内部ブロックサイズ |
 | `COMPRESS` | `DEFLATE` | マージ後 GeoTIFF の圧縮方式 |
@@ -182,7 +183,8 @@ Terrain-RGB と Terrarium には「値なし」を表す値がない。そこで
   dem2tiles は標高のまま双線形で縮め、NoData を除いて補間してから RGB にするので、
   補間で値が壊れず、低ズームもなめらかになる
 - データのある画素が 1 つもないタイルは書き出さない
-- 地理院標高タイル（数値PNG）は仕様上の NoData 値（RGB 128, 0, 0）を持つので、従来どおり
+- 地理院標高タイル（数値PNG）は仕様上の NoData 値（RGB 128, 0, 0）を持つので、既定ではそのまま。
+  `GSIDEM_NODATA=transparent` で完全透過にもできる（後述）
 
 ブラウザは透過の画素の RGB を 0 に潰すことがある。MapLibre でそうなった場合、NoData は
 Terrain-RGB で -10,000 m、Terrarium で -32,768 m として読まれる。マニュアルの方式で作った
@@ -441,6 +443,19 @@ node scripts/verify_worker.mjs \
 この方式は産業技術総合研究所地質調査総合センター（GSJ）が考案した
 [数値PNGタイル](https://www.jstage.jst.go.jp/article/geoinformatics/26/4/26_155/_article/-char/ja)
 で、地理院の標高タイル（PNG形式）もこれを採用している。
+
+### NoData を完全透過にする（`GSIDEM_NODATA=transparent`）
+
+既定（`gsi`）では、NoData を地理院仕様どおり RGB(128, 0, 0) の 24bit PNG で出す。
+林野庁の令和7年度の公開標高タイル（`dem_{計画区コード}_2025`）は RGBA で、NoData を
+完全透過 (0, 0, 0, 0) にしている。これに合わせるときは `GSIDEM_NODATA=transparent` にする。
+
+- gdal2NPtiles がすべてのズームを書き終えたあとに `gsidem_alpha.py` が走り、
+  RGB(128, 0, 0) の画素を含むタイルだけを RGBA に書き直して、その画素を (0, 0, 0, 0) にする。
+  NoData のないタイルは 24bit RGB のまま（デコーダはどちらも同じように読める）
+- RGB(128, 0, 0) は有効な標高にならない値なので、書き直しで失う値はない
+- アルファを見ない読み方をすると、透過の画素は (0, 0, 0) すなわち 0 m に見える。
+  読む側はアルファ 0 を NoData として扱う必要がある
 
 分解能は `gdal2NPtiles` の既定値も 0.01 だが、地理院互換の要になる値なので
 上流の既定に任せず明示的に渡している。

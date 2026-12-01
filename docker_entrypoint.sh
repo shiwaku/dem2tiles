@@ -39,6 +39,11 @@ RGBIFY_INTERVAL="${RGBIFY_INTERVAL:-0.1}"
 TILE_FORMAT="${TILE_FORMAT:-webp}"
 # 数値PNGタイルの分解能。地理院標高タイル（PNG形式）の仕様は 0.01 m。
 GSIDEM_RESOLUTION="${GSIDEM_RESOLUTION:-0.01}"
+# How gsidem tiles represent nodata. "gsi" keeps the GSI specification:
+# 24-bit RGB with nodata as RGB(128, 0, 0). "transparent" rewrites the tiles
+# that have nodata as RGBA with those pixels at (0, 0, 0, 0), which is what
+# some published tile sets (the Forestry Agency's R7 elevation tiles) use.
+GSIDEM_NODATA="${GSIDEM_NODATA:-gsi}"
 # Half the CPUs by default. Every heavy step (the warp, GeoTIFF compression,
 # the overviews, both tilers) runs this wide for an hour or more on a large
 # extent, and using all of them left the machine running Docker unusable.
@@ -98,6 +103,14 @@ case "$TILE_FORMAT" in
     png|webp) ;;
     *)
         echo "[dem2tiles] ERROR: TILE_FORMAT must be png or webp, got '$TILE_FORMAT'" >&2
+        exit 1
+        ;;
+esac
+
+case "$GSIDEM_NODATA" in
+    gsi|transparent) ;;
+    *)
+        echo "[dem2tiles] ERROR: GSIDEM_NODATA must be gsi or transparent, got '$GSIDEM_NODATA'" >&2
         exit 1
         ;;
 esac
@@ -358,7 +371,7 @@ fi
 # ---------------------------------------------------------------------------
 # GSI numerical DEM tiles (nodata preserved)
 # ---------------------------------------------------------------------------
-GSIDEM_FP=$(fingerprint "$MERGE_FP" "$GSIDEM_MIN_ZOOM" "$GSIDEM_MAX_ZOOM" "$DST_NODATA" "$GSIDEM_RESOLUTION" "$GSIDEM_TILE_SIZE")
+GSIDEM_FP=$(fingerprint "$MERGE_FP" "$GSIDEM_MIN_ZOOM" "$GSIDEM_MAX_ZOOM" "$DST_NODATA" "$GSIDEM_RESOLUTION" "$GSIDEM_TILE_SIZE" "$GSIDEM_NODATA")
 
 if want gsidem; then
     if step_current gsidem "$GSIDEM_FP" "$OUTPUT_DIR/gsidem"; then
@@ -372,6 +385,9 @@ if want gsidem; then
             --tilesize="$GSIDEM_TILE_SIZE" \
             -z "$GSIDEM_MIN_ZOOM-$GSIDEM_MAX_ZOOM" \
             "$MERGED" "$OUTPUT_DIR/gsidem"
+        if [ "$GSIDEM_NODATA" = "transparent" ]; then
+            /usr/bin/python3 /usr/local/bin/gsidem_alpha.py "$OUTPUT_DIR/gsidem" "$JOBS"
+        fi
         step_done gsidem "$GSIDEM_FP"
     fi
 fi
